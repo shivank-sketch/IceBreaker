@@ -10,7 +10,9 @@ class ProspectInput:
     company: str | None = None
     linkedin_url: str | None = None
     twitter_handle: str | None = None
+    github_username: str | None = None
     domain: str | None = None
+    scenario: str | None = None
 
 
 @dataclass
@@ -44,9 +46,13 @@ class SourceData:
     raw: dict | None = None
 
 
+BriefSection = Literal["hook", "talking_point", "angle", "watch_out", "question"]
+
+
 @dataclass
 class IceBreaker:
     text: str
+    category: BriefSection = "hook"
     evidence: list[Fact] = field(default_factory=list)
 
 
