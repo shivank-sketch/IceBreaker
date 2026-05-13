@@ -16,6 +16,9 @@ _MAX_AGE_DAYS = 365
 class GoogleNewsConnector:
     name = "googlenews"
 
+    def __init__(self, capture_raw: bool = False) -> None:
+        self.capture_raw = capture_raw
+
     def supports(self, identity: IdentitySet) -> bool:
         return bool(identity.full_name)
 
@@ -24,7 +27,10 @@ class GoogleNewsConnector:
         if not name:
             return None
 
-        q = quote_plus(f'"{name}" when:90d')
+        if identity.company:
+            q = quote_plus(f'"{name}" "{identity.company}" when:90d')
+        else:
+            q = quote_plus(f'"{name}" when:90d')
         url = f"{_RSS}?q={q}&hl=en-US&gl=US&ceid=US:en"
 
         async with httpx.AsyncClient(
@@ -85,7 +91,24 @@ class GoogleNewsConnector:
                 )
             )
 
-        return SourceData(source=self.name, facts=facts, raw=None) if facts else None
+        raw = None
+        if self.capture_raw:
+            raw = {
+                "feed_url": url,
+                "rss_xml": xml,
+                "candidates": [
+                    {
+                        "title": t,
+                        "link": link,
+                        "source": src,
+                        "date": d.isoformat() if d else None,
+                    }
+                    for (t, link, src, d) in candidates
+                ],
+            }
+        if not facts and not raw:
+            return None
+        return SourceData(source=self.name, facts=facts, raw=raw)
 
 
 def _name_terms(full_name: str) -> list[str]:

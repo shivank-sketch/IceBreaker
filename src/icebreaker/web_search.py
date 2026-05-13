@@ -16,9 +16,16 @@ Configure via environment variables:
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 import httpx
+
+from .cache import Cache, get_default_cache
+
+# Search results for "who is X at Y" don't churn minute-to-minute. A day is
+# long enough to absorb most retry/iteration loops cheaply, short enough that
+# breaking news / job changes still surface on the next-day re-run.
+_SEARCH_CACHE_TTL_SECONDS = 24 * 60 * 60
 
 PROVIDER_PRESETS: dict[str, dict[str, str]] = {
     "tavily": {
@@ -61,13 +68,35 @@ def provider_name() -> str:
         return "(unconfigured)"
 
 
-async def search(query: str, max_results: int = 5) -> list[SearchResult]:
+async def search(
+    query: str, max_results: int = 5, *, cache: Cache | None = None
+) -> list[SearchResult]:
     name, endpoint, api_key = _resolve()
+    cache = cache if cache is not None else get_default_cache()
+    cache_key = f"web_search:{name}:{max_results}:{query}"
+    cached = cache.get(cache_key)
+    if isinstance(cached, list):
+        return [
+            SearchResult(
+                title=r.get("title", ""),
+                url=r.get("url", ""),
+                snippet=r.get("snippet", ""),
+            )
+            for r in cached
+            if isinstance(r, dict)
+        ]
+
     if name == "tavily":
-        return await _tavily(endpoint, api_key, query, max_results)
-    if name == "brave":
-        return await _brave(endpoint, api_key, query, max_results)
-    raise WebSearchConfigError(f"Unknown provider: {name}")
+        results = await _tavily(endpoint, api_key, query, max_results)
+    elif name == "brave":
+        results = await _brave(endpoint, api_key, query, max_results)
+    else:
+        raise WebSearchConfigError(f"Unknown provider: {name}")
+
+    cache.set(
+        cache_key, [asdict(r) for r in results], ttl_seconds=_SEARCH_CACHE_TTL_SECONDS
+    )
+    return results
 
 
 def _resolve() -> tuple[str, str, str]:

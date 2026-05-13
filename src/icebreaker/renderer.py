@@ -7,7 +7,7 @@ from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 
-from .models import Brief, IceBreaker
+from .models import Brief, Dossier, IceBreaker
 
 _SECTION_STYLES: list[tuple[str, str, str]] = [
     ("hook", "HOOKS", "bold cyan"),
@@ -34,6 +34,9 @@ class TerminalRenderer:
 
         console.print(_build_header(brief))
         console.print()
+        if brief.dossier and (brief.dossier.profile or brief.dossier.key_points):
+            console.print(_build_dossier_block(brief.dossier))
+            console.print()
         console.print(_build_facts_block(brief))
         console.print()
 
@@ -98,6 +101,37 @@ def _build_header(brief: Brief) -> Panel:
         title="[bold white on blue]  ICEBREAK BRIEF  [/]",
         border_style="bright_blue",
         padding=(1, 2),
+    )
+
+
+def _build_dossier_block(dossier: Dossier) -> Group:
+    rows: list = []
+    if dossier.profile:
+        rows.append(Padding(Text(dossier.profile, style="white"), (0, 2)))
+    if dossier.key_points:
+        rows.append(Text(""))
+        kp_table = Table.grid(padding=(0, 1))
+        kp_table.add_column(style="bold green", no_wrap=True)
+        kp_table.add_column(no_wrap=False)
+        for kp in dossier.key_points:
+            kp_table.add_row("•", Text(kp, style="white"))
+        rows.append(Padding(kp_table, (0, 2)))
+    if dossier.uncertainties:
+        rows.append(Text(""))
+        u_table = Table.grid(padding=(0, 1))
+        u_table.add_column(style="bold yellow", no_wrap=True)
+        u_table.add_column(no_wrap=False)
+        for u in dossier.uncertainties:
+            u_table.add_row("!", Text(u, style="yellow"))
+        rows.append(Padding(u_table, (0, 2)))
+    if dossier.tone_hints:
+        rows.append(Text(""))
+        tone_line = Text("  tone: ", style="dim")
+        tone_line.append(", ".join(dossier.tone_hints), style="dim italic cyan")
+        rows.append(tone_line)
+    return Group(
+        Rule("[bold white]DOSSIER[/]", style="dim white"),
+        *rows,
     )
 
 

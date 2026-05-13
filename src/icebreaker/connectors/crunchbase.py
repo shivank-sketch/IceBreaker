@@ -28,6 +28,9 @@ _META_DESC_RE = re.compile(
 class CrunchbaseConnector:
     name = "crunchbase"
 
+    def __init__(self, capture_raw: bool = False) -> None:
+        self.capture_raw = capture_raw
+
     def supports(self, identity: IdentitySet) -> bool:
         return bool(identity.company)
 
@@ -37,19 +40,34 @@ class CrunchbaseConnector:
             return None
         url = f"https://www.crunchbase.com/organization/{slug}"
 
+        status: int | None = None
+        html: str | None = None
+        outcome = "ok"
         try:
             async with httpx.AsyncClient(
                 timeout=5.0, headers=_HEADERS, follow_redirects=True
             ) as client:
                 resp = await client.get(url)
-                if resp.status_code != 200:
-                    return None
-                html = resp.text
-        except httpx.HTTPError:
-            return None
+                status = resp.status_code
+                try:
+                    html = resp.text
+                except Exception:
+                    html = None
+                if status != 200:
+                    return _cb_maybe_raw_only(
+                        self.capture_raw, url, status, html, f"http_{status}"
+                    )
+        except httpx.HTTPError as e:
+            return _cb_maybe_raw_only(
+                self.capture_raw,
+                url,
+                status,
+                None,
+                f"http_exception:{type(e).__name__}",
+            )
 
         if "captcha" in html.lower()[:5000] or "challenge-platform" in html.lower()[:5000]:
-            return None
+            return _cb_maybe_raw_only(self.capture_raw, url, status, html, "cloudflare_challenge")
 
         facts: list[Fact] = []
 
@@ -92,7 +110,38 @@ class CrunchbaseConnector:
                         )
                     )
 
-        return SourceData(source=self.name, facts=facts, raw=None) if facts else None
+        raw: dict | None = None
+        if self.capture_raw:
+            raw = {
+                "url": url,
+                "status": status,
+                "html": html,
+                "outcome": outcome,
+            }
+        if not facts and not raw:
+            return None
+        return SourceData(source=self.name, facts=facts, raw=raw)
+
+
+def _cb_maybe_raw_only(
+    capture: bool,
+    url: str,
+    status: int | None,
+    html: str | None,
+    outcome: str,
+) -> SourceData | None:
+    if not capture:
+        return None
+    return SourceData(
+        source=CrunchbaseConnector.name,
+        facts=[],
+        raw={
+            "url": url,
+            "status": status,
+            "html": html,
+            "outcome": outcome,
+        },
+    )
 
 
 def _slug(company: str) -> str:

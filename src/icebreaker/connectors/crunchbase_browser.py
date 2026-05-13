@@ -20,8 +20,11 @@ _LOAD_TIMEOUT_MS = 30_000
 class CrunchbaseBrowserConnector:
     name = "crunchbase"
 
-    def __init__(self, session: BrowserSession | None) -> None:
+    def __init__(
+        self, session: BrowserSession | None, capture_raw: bool = False
+    ) -> None:
         self.session = session
+        self.capture_raw = capture_raw
 
     def supports(self, identity: IdentitySet) -> bool:
         return self.session is not None and bool(identity.company)
@@ -86,7 +89,20 @@ class CrunchbaseBrowserConnector:
                     )
                 )
 
-            return SourceData(source=self.name, facts=facts, raw=None) if facts else None
+            raw: dict | None = None
+            if self.capture_raw:
+                raw = {
+                    "url": url,
+                    "name": name,
+                    "description": description,
+                    "founded": founded,
+                    "headquarters": hq,
+                    "employees": employees,
+                    "visible_text": visible_text,
+                }
+            if not facts and not raw:
+                return None
+            return SourceData(source=self.name, facts=facts, raw=raw)
         finally:
             await page.close()
 
