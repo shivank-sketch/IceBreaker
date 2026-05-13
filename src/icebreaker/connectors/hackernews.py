@@ -10,6 +10,9 @@ _API = "https://hn.algolia.com/api/v1/search"
 class HackerNewsConnector:
     name = "hackernews"
 
+    def __init__(self, capture_raw: bool = False) -> None:
+        self.capture_raw = capture_raw
+
     def supports(self, identity: IdentitySet) -> bool:
         return bool(identity.full_name)
 
@@ -18,7 +21,10 @@ class HackerNewsConnector:
         if not name:
             return None
 
-        query = f'"{name}"'
+        if identity.company:
+            query = f'"{name}" "{identity.company}"'
+        else:
+            query = f'"{name}"'
         params = {"query": query, "tags": "story", "hitsPerPage": "10"}
 
         async with httpx.AsyncClient(timeout=6.0) as client:
@@ -49,7 +55,17 @@ class HackerNewsConnector:
             if len(facts) >= 3:
                 break
 
-        return SourceData(source=self.name, facts=facts, raw=None) if facts else None
+        raw = None
+        if self.capture_raw:
+            raw = {
+                "endpoint": _API,
+                "query": query,
+                "params": params,
+                "response": data,
+            }
+        if not facts and not raw:
+            return None
+        return SourceData(source=self.name, facts=facts, raw=raw)
 
 
 def _parse_iso(s: str | None) -> datetime | None:

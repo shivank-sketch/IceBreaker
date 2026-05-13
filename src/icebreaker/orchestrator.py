@@ -21,4 +21,4 @@ class Orchestrator:
                 return None
 
         results = await asyncio.gather(*(_run_one(c) for c in active))
-        return [r for r in results if r is not None and r.facts]
+        return [r for r in results if r is not None and (r.facts or r.raw)]

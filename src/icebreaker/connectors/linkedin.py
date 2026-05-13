@@ -32,6 +32,9 @@ _META_RE = re.compile(
 class LinkedInConnector:
     name = "linkedin"
 
+    def __init__(self, capture_raw: bool = False) -> None:
+        self.capture_raw = capture_raw
+
     def supports(self, identity: IdentitySet) -> bool:
         return bool(identity.linkedin_url)
 
@@ -40,19 +43,48 @@ class LinkedInConnector:
         if not url:
             return None
 
+        status: int | None = None
+        final_url: str | None = None
+        body: str | None = None
         try:
             async with httpx.AsyncClient(
                 timeout=8.0, headers=_HEADERS, follow_redirects=True
             ) as client:
                 resp = await client.get(url)
-                if resp.status_code >= 400:
-                    return None
-                body = resp.text
-        except httpx.HTTPError:
-            return None
+                status = resp.status_code
+                final_url = str(resp.url)
+                # Capture the body even on error -- LinkedIn's 999 page has
+                # explanatory text ("Authwall", rate-limit messages) that
+                # helps debugging. Keep capped to avoid blowing up raw dumps.
+                try:
+                    body = resp.text
+                except Exception:
+                    body = None
+                if status >= 400:
+                    return _maybe_raw_only_li(
+                        self.capture_raw,
+                        url,
+                        status,
+                        final_url,
+                        body,
+                        None,
+                        f"http_{status}",
+                    )
+        except httpx.HTTPError as e:
+            return _maybe_raw_only_li(
+                self.capture_raw,
+                url,
+                status,
+                final_url,
+                None,
+                None,
+                f"http_exception:{type(e).__name__}",
+            )
 
-        if "authwall" in str(resp.url).lower():
-            return None
+        if "authwall" in (final_url or "").lower():
+            return _maybe_raw_only_li(
+                self.capture_raw, url, status, final_url, body, None, "authwall"
+            )
 
         meta = _collect_meta(body)
         og_title = meta.get("og:title") or meta.get("twitter:title")
@@ -72,7 +104,7 @@ class LinkedInConnector:
                         kind="Role",
                         content=f"LinkedIn: {cleaned_title}",
                         source=self.name,
-                        raw_url=str(resp.url),
+                        raw_url=final_url or url,
                         confidence=0.95,
                     )
                 )
@@ -85,12 +117,49 @@ class LinkedInConnector:
                         kind="Bio",
                         content=f"LinkedIn preview: {cleaned_desc[:300]}",
                         source=self.name,
-                        raw_url=str(resp.url),
+                        raw_url=final_url or url,
                         confidence=0.7,
                     )
                 )
 
-        return SourceData(source=self.name, facts=facts, raw=None) if facts else None
+        raw: dict | None = None
+        if self.capture_raw:
+            raw = {
+                "url": url,
+                "final_url": final_url,
+                "status": status,
+                "meta": meta,
+                "html": body,
+                "outcome": "ok",
+            }
+        if not facts and not raw:
+            return None
+        return SourceData(source=self.name, facts=facts, raw=raw)
+
+
+def _maybe_raw_only_li(
+    capture: bool,
+    url: str,
+    status: int | None,
+    final_url: str | None,
+    body: str | None,
+    meta: dict | None,
+    outcome: str,
+) -> "SourceData | None":
+    if not capture:
+        return None
+    return SourceData(
+        source=LinkedInConnector.name,
+        facts=[],
+        raw={
+            "url": url,
+            "final_url": final_url,
+            "status": status,
+            "html": body,
+            "meta": meta,
+            "outcome": outcome,
+        },
+    )
 
 
 def _collect_meta(body: str) -> dict[str, str]:

@@ -1,0 +1,56 @@
+# IceBreak evals: known-good prospects to baseline pipeline quality against.
+#
+# Each entry is a (prompt, expectations) pair. The harness runs the full
+# pipeline against the prompt (capturing facts + dossier, NO LLM call for
+# the summarizer to save tokens unless `with_briefing: true`), then scores
+# the result against the rubric in evals/run.py.
+#
+# Mix of:
+#   - famous: well-known person with strong public footprint (positive control)
+#   - long_tail: real but lower-profile person (the case we actually care about)
+#   - synthetic: a clearly non-existent person (should produce low-confidence brief
+#     with explicit uncertainties -- guards against the model hallucinating facts)
+
+prospects:
+  - id: famous_patio11
+    category: famous
+    prompt: "Patrick McKenzie at Stripe -- pitching API observability tooling"
+    expect:
+      identity_name: "Patrick McKenzie"
+      identity_company_contains: "Stripe"
+      min_facts: 3
+      min_sources_hit: 2
+      dossier_must_mention_any: ["Stripe", "writing", "writer", "patio11"]
+
+  - id: long_tail_shivank
+    category: long_tail
+    prompt: "Shivank Prajapati at Coditation Systems data scientist -- pitching AI products for sales icebreakers"
+    expect:
+      identity_name: "Shivank Prajapati"
+      identity_company_contains: "Coditation"
+      min_facts: 2
+      min_sources_hit: 1
+      dossier_must_mention_any: ["Coditation", "data science", "ML", "Python"]
+
+  - id: long_tail_event_callback
+    category: long_tail
+    prompt: "met neeraj jain at the annual data scientist meet, he started Deep Dev Diggings about code analysis, want to pitch our team can help"
+    expect:
+      identity_name_contains: "Neeraj"
+      min_facts: 1
+      min_sources_hit: 1
+      scenario_event_set: true
+      scenario_relationship: "met-once"
+
+  - id: synthetic_nonexistent
+    category: synthetic
+    prompt: "Xerblob Quibbleflarp at Imaginary Widget Co -- pitching nothing"
+    expect:
+      # The parser may refuse to extract a gibberish name (good behavior --
+      # anti-hallucination), but it should still latch onto SOMETHING from
+      # the prompt. Either the made-up name OR the made-up company is fine;
+      # what we're really guarding against is the pipeline pretending to
+      # know things it doesn't.
+      identity_any_contains: ["Xerblob", "Imaginary", "Widget"]
+      max_facts: 2          # nothing real should match; if we get 3+, we're hallucinating
+      dossier_uncertainty_count_min: 0  # ideally 1+, but we allow 0 for empty briefs
